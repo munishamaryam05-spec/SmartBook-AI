@@ -5,7 +5,6 @@ import {
   CreditCard,
   Bell,
   User,
-  LogOut,
   Loader2,
   AlertCircle,
   CheckCircle2,
@@ -19,23 +18,40 @@ import type {
   PatientAccount,
   PatientLiveQueueItem,
   PatientPaymentSummary,
+  SystemCapabilities,
+  Service,
+  Provider,
 } from '../../shared/types';
 import { LANGUAGE_LIST, type SupportedLanguage } from '../../shared/languages';
 import { api } from '../lib/api';
 import { formatDateReadable, formatTime12, getTomorrowIsoDate } from '../lib/format';
 import { BookingCard } from './BookingCard';
+import { DirectBooking } from './DirectBooking';
 
 interface PatientPortalProps {
+  capabilities?: SystemCapabilities | null;
+  services: Service[];
+  providers: Provider[];
   onStartBooking: (initialPrompt?: string) => void;
 }
 
-export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) => {
+export const PatientPortal: React.FC<PatientPortalProps> = ({
+  capabilities,
+  services,
+  providers,
+  onStartBooking,
+}) => {
+  const isSupabaseAuth = capabilities?.authMode === 'supabase';
   const [token, setToken] = useState<string | null>(() =>
     localStorage.getItem('smartbook_patient_token')
   );
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [emailInput, setEmailInput] = useState('ananya@example.com');
-  const [passwordInput, setPasswordInput] = useState('patient-demo-123');
+  const [emailInput, setEmailInput] = useState(() =>
+    capabilities?.authMode === 'supabase' ? '' : 'ananya@example.com'
+  );
+  const [passwordInput, setPasswordInput] = useState(() =>
+    capabilities?.authMode === 'supabase' ? '' : 'patient-demo-123'
+  );
   const [fullNameInput, setFullNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -48,7 +64,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
   const [notifications, setNotifications] = useState<
     Array<{ id: string; booking_reference: string; status: string; message: string; created_at: string }>
   >([]);
-  const [tab, setTab] = useState<'appointments' | 'queue' | 'payments' | 'notifications' | 'profile'>('appointments');
+  const [tab, setTab] = useState<'appointments' | 'book' | 'queue' | 'payments' | 'notifications' | 'profile'>('appointments');
   const [apptFilter, setApptFilter] = useState<'all' | 'upcoming' | 'completed' | 'cancelled'>('all');
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -68,6 +84,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
 
   const handleLogout = () => {
     localStorage.removeItem('smartbook_patient_token');
+    window.dispatchEvent(new Event('smartbook-auth-changed'));
     setToken(null);
     setPatient(null);
     setAppointments([]);
@@ -106,6 +123,13 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
   };
 
   useEffect(() => {
+    if (isSupabaseAuth && emailInput === 'ananya@example.com' && passwordInput === 'patient-demo-123') {
+      setEmailInput('');
+      setPasswordInput('');
+    }
+  }, [isSupabaseAuth]);
+
+  useEffect(() => {
     if (token) {
       loadPortalData(token);
     }
@@ -126,6 +150,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
               password: passwordInput,
             });
       localStorage.setItem('smartbook_patient_token', res.token);
+      window.dispatchEvent(new Event('smartbook-auth-changed'));
       setToken(res.token);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed');
@@ -230,10 +255,17 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
             </button>
           </div>
 
-          {authMode === 'login' && (
+          {authMode === 'login' && !isSupabaseAuth && (
             <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs text-teal-900">
               <strong>Demo Patient Pre-filled:</strong> <code>ananya@example.com</code> /{' '}
               <code>patient-demo-123</code> (linked to sample booking <code>SB-1001</code>)
+            </div>
+          )}
+
+          {authMode === 'login' && isSupabaseAuth && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              <strong>Supabase Auth Mode:</strong> Sign in with your registered patient email and
+              password, or switch to <strong>Create Account</strong>.
             </div>
           )}
 
@@ -338,14 +370,6 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
             <MessageSquare className="h-3.5 w-3.5" />
             Book with AI Receptionist
           </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out
-          </button>
         </div>
       </div>
 
@@ -375,6 +399,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
           ['appointments', `Appointments (${appointments.length})`, <Calendar className="h-3.5 w-3.5" />],
+          ['book', 'Book Appointment', <Calendar className="h-3.5 w-3.5" />],
           ['queue', `Live Queue (${liveQueue.length})`, <Clock className="h-3.5 w-3.5" />],
           ['payments', `Payments (${payments.length})`, <CreditCard className="h-3.5 w-3.5" />],
           ['notifications', `Notifications (${notifications.length})`, <Bell className="h-3.5 w-3.5" />],
@@ -493,6 +518,13 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ onStartBooking }) 
             </div>
           )}
         </div>
+      ) : tab === 'book' ? (
+        <DirectBooking
+          services={services}
+          providers={providers}
+          patient={{ full_name: patient?.full_name || profileName, email: patient?.email || emailInput, phone: patient?.phone || profilePhone }}
+          onBooked={(newBooking) => { setAppointments((current) => [newBooking, ...current]); setBanner({ type: 'ok', text: `Appointment ${newBooking.booking_reference} confirmed. Sandbox payment successful.` }); }}
+        />
       ) : tab === 'payments' ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="font-display text-lg font-bold text-[#0f213d]">Payment History</h2>

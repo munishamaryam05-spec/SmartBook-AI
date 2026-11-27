@@ -1,100 +1,78 @@
-import React from 'react';
-import {
-  CalendarCheck2,
-  MessageSquare,
-  ShieldCheck,
-  ClipboardList,
-  Sparkles,
-  Database,
-  UserCheck,
-  ShieldAlert,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CalendarCheck2, Search, ListChecks, LogIn, UserCircle, ChevronDown, Settings, LogOut } from 'lucide-react';
 import type { SystemCapabilities } from '../../shared/types';
 
-export type AppView = 'home' | 'assistant' | 'manage' | 'patient' | 'admin' | 'superadmin';
-
+export type AppView = 'home' | 'assistant' | 'manage' | 'patient' | 'admin' | 'superadmin' | 'signin' | 'getstarted' | 'settings';
 interface NavbarProps {
   activeView: AppView;
   onNavigate: (view: AppView) => void;
   capabilities: SystemCapabilities | null;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ activeView, onNavigate, capabilities }) => {
-  const navItems: Array<{ id: AppView; label: string; icon: React.ReactNode }> = [
-    { id: 'home', label: 'Home', icon: <CalendarCheck2 className="h-4 w-4" /> },
-    { id: 'assistant', label: 'AI Receptionist', icon: <MessageSquare className="h-4 w-4" /> },
-    { id: 'manage', label: 'My Bookings', icon: <ClipboardList className="h-4 w-4" /> },
-    { id: 'patient', label: 'Patient Portal', icon: <UserCheck className="h-4 w-4" /> },
-    { id: 'admin', label: 'Clinic Admin', icon: <ShieldCheck className="h-4 w-4" /> },
-    { id: 'superadmin', label: 'Super Admin', icon: <ShieldAlert className="h-4 w-4" /> },
-  ];
+const getAccount = (view: AppView) => {
+  if (view === 'patient' && localStorage.getItem('smartbook_patient_token')) return { role: 'Patient', name: 'My account' };
+  if (view === 'admin' && localStorage.getItem('smartbook_admin_token')) return { role: 'Clinic Admin', name: localStorage.getItem('smartbook_admin_email') || 'Clinic Admin' };
+  if (view === 'superadmin' && localStorage.getItem('smartbook_superadmin_token')) return { role: 'Platform Admin', name: 'Super Admin' };
+  if (view === 'settings') {
+    if (localStorage.getItem('smartbook_patient_token')) return { role: 'Patient', name: 'My account' };
+    if (localStorage.getItem('smartbook_admin_token')) return { role: 'Clinic Admin', name: localStorage.getItem('smartbook_admin_email') || 'Clinic Admin' };
+    if (localStorage.getItem('smartbook_superadmin_token')) return { role: 'Platform Admin', name: 'Super Admin' };
+  }
+  return null;
+};
 
+export const Navbar: React.FC<NavbarProps> = ({ activeView, onNavigate }) => {
+  const [account, setAccount] = useState(() => getAccount(activeView));
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    const refresh = () => setAccount(getAccount(activeView));
+    refresh();
+    window.addEventListener('smartbook-auth-changed', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('smartbook-auth-changed', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [activeView]);
+
+  const handleSignOut = () => {
+    localStorage.removeItem('smartbook_patient_token');
+    localStorage.removeItem('smartbook_admin_token');
+    localStorage.removeItem('smartbook_admin_email');
+    localStorage.removeItem('smartbook_superadmin_token');
+    setAccount(null);
+    setMenuOpen(false);
+    window.dispatchEvent(new Event('smartbook-auth-changed'));
+    onNavigate('home');
+  };
+
+  const isPublicHome = activeView === 'home';
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
-        <button
-          onClick={() => onNavigate('home')}
-          className="flex items-center gap-2.5 text-left transition hover:opacity-90"
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0f213d] text-white shadow-sm">
-            <CalendarCheck2 className="h-5 w-5 text-teal-400" />
-          </div>
-          <div>
-            <span className="font-display text-lg font-bold tracking-tight text-[#0f213d]">
-              SmartBook <span className="text-teal-600">AI</span>
-            </span>
-            <p className="hidden text-[11px] font-medium text-slate-500 sm:block">
-              Virtual Appointment Receptionist
-            </p>
-          </div>
+    <header className="sb-header">
+      <div className="sb-header-inner">
+        <button className="sb-brand" onClick={() => onNavigate('home')} aria-label="SmartBook AI home">
+          <span className="sb-brand-mark"><CalendarCheck2 /></span>
+          <span className="sb-brand-copy"><strong>smartbook<span>ai</span></strong><small>Care, without the wait.</small></span>
         </button>
-
-        <nav className="flex items-center gap-1 rounded-xl bg-slate-100/80 p-1">
-          {navItems.map((item) => {
-            const active = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => onNavigate(item.id)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  active
-                    ? 'bg-[#0f213d] text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-white hover:text-[#0f213d]'
-                }`}
-              >
-                {item.icon}
-                <span className="hidden sm:inline">{item.label}</span>
-              </button>
-            );
-          })}
+        <nav className="sb-nav" aria-label="Main navigation">
+          <button onClick={() => onNavigate('home')} className={`sb-nav-link ${isPublicHome ? 'is-active' : ''}`}><CalendarCheck2 /><span>Home</span></button>
+          <button onClick={() => { onNavigate('home'); window.setTimeout(() => document.getElementById('find-doctors')?.scrollIntoView({ behavior: 'smooth' }), 80); }} className="sb-nav-link"><Search /><span>Find doctors</span></button>
+          <button onClick={() => { onNavigate('home'); window.setTimeout(() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' }), 80); }} className="sb-nav-link"><ListChecks /><span>How it works</span></button>
         </nav>
-
-        <div className="hidden items-center gap-2 lg:flex">
-          {capabilities && (
-            <>
-              <span
-                title={`AI Provider: ${capabilities.aiProvider}`}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
-                  capabilities.aiMode === 'live'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-amber-200 bg-amber-50 text-amber-800'
-                }`}
-              >
-                <Sparkles className="h-3 w-3" />
-                {capabilities.aiMode === 'live' ? `Live AI (${capabilities.aiProvider})` : 'Demo AI Mode'}
-              </span>
-              <span
-                title={`Database: ${capabilities.storageMode}`}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
-                  capabilities.storageMode === 'supabase'
-                    ? 'border-teal-200 bg-teal-50 text-teal-700'
-                    : 'border-slate-200 bg-slate-100 text-slate-700'
-                }`}
-              >
-                <Database className="h-3 w-3" />
-                {capabilities.storageMode === 'supabase' ? 'Supabase DB' : 'Local Demo DB'}
-              </span>
-            </>
+        <div className="sb-header-actions">
+          {account ? (
+            <div className="relative">
+              <button className="sb-header-action" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}>
+                <UserCircle /><span>{account.name}</span><ChevronDown />
+              </button>
+              {menuOpen && <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="border-b border-slate-100 px-3 py-2"><p className="text-sm font-semibold text-slate-900">{account.name}</p><p className="text-xs text-slate-500">{account.role}</p></div>
+                <button className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50" onClick={() => { setMenuOpen(false); onNavigate('settings'); }}><Settings className="h-4 w-4"/> Settings & preferences</button>
+                <button className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-rose-600 hover:bg-rose-50" onClick={handleSignOut}><LogOut className="h-4 w-4"/> Sign out</button>
+              </div>}
+            </div>
+          ) : (
+            <button className="sb-header-action" onClick={() => onNavigate('signin')}><LogIn /><span>Sign in</span></button>
           )}
         </div>
       </div>

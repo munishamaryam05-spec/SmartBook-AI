@@ -9,6 +9,7 @@ import { ManageBookings } from './components/ManageBookings';
 import { AdminDashboard } from './components/AdminDashboard';
 import { PatientPortal } from './components/PatientPortal';
 import { SuperAdminDashboard } from './components/SuperAdminDashboard';
+import { AccessCenter, SettingsPage } from './components/AccessCenter';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<AppView>(() => {
@@ -18,7 +19,10 @@ export const App: React.FC = () => {
       saved === 'manage' ||
       saved === 'patient' ||
       saved === 'admin' ||
-      saved === 'superadmin'
+      saved === 'superadmin' ||
+      saved === 'signin' ||
+      saved === 'getstarted' ||
+      saved === 'settings'
       ? saved
       : 'home';
   });
@@ -26,6 +30,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     sessionStorage.setItem('smartbook_active_view', activeView);
   }, [activeView]);
+  const [settingsReturnView, setSettingsReturnView] = useState<AppView>('home');
+  const navigate = (view: AppView) => {
+    if (view === 'settings') setSettingsReturnView(activeView);
+    setActiveView(view);
+  };
   const [services, setServices] = useState<Service[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
@@ -63,7 +72,7 @@ export const App: React.FC = () => {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       <Navbar
         activeView={activeView}
-        onNavigate={setActiveView}
+        onNavigate={navigate}
         capabilities={capabilities}
       />
 
@@ -85,12 +94,15 @@ export const App: React.FC = () => {
             </div>
           </div>
         )}
+        {activeView === 'signin' && <AccessCenter mode="signin" onNavigate={setActiveView} />}
+        {activeView === 'getstarted' && <AccessCenter mode="getstarted" onNavigate={setActiveView} />}
+        {activeView === 'settings' && <SettingsPage onBack={() => setActiveView(settingsReturnView)} />}
         {activeView === 'home' && (
           <HomePage
             services={services}
             providers={providers}
             onStartBooking={handleStartBooking}
-            onNavigate={setActiveView}
+            onNavigate={navigate}
           />
         )}
         {activeView === 'assistant' && (
@@ -103,7 +115,9 @@ export const App: React.FC = () => {
           />
         )}
         {activeView === 'manage' && <ManageBookings />}
-        {activeView === 'patient' && <PatientPortal onStartBooking={handleStartBooking} />}
+        {activeView === 'patient' && (
+          <PatientPortal capabilities={capabilities} services={services} providers={providers} onStartBooking={handleStartBooking} />
+        )}
         {activeView === 'admin' && (
           <AdminDashboard capabilities={capabilities} onCatalogChange={loadBootstrap} />
         )}

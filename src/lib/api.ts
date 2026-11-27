@@ -33,6 +33,10 @@ import type {
   SystemCapabilities,
 } from '../../shared/types';
 
+const API_BASE = (
+  ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL || '')
+).trim().replace(/\/$/, '');
+
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -44,10 +48,70 @@ export class ApiError extends Error {
   }
 }
 
+type AuthRole = 'patient' | 'clinic_admin' | 'super_admin';
+
+const TOKEN_STORAGE_KEYS: Record<AuthRole, { token: string; refresh: string }> = {
+  patient: {
+    token: 'smartbook_patient_token',
+    refresh: 'smartbook_patient_refresh_token',
+  },
+  clinic_admin: {
+    token: 'smartbook_admin_token',
+    refresh: 'smartbook_admin_refresh_token',
+  },
+  super_admin: {
+    token: 'smartbook_superadmin_token',
+    refresh: 'smartbook_superadmin_refresh_token',
+  },
+};
+
+const inFlightRefresh: Partial<Record<AuthRole, Promise<string | null>>> = {};
+
+export function clearRoleSessionStorage(role: AuthRole): void {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.removeItem(TOKEN_STORAGE_KEYS[role].token);
+  localStorage.removeItem(TOKEN_STORAGE_KEYS[role].refresh);
+  if (role === 'clinic_admin') {
+    localStorage.removeItem('smartbook_admin_email');
+  }
+}
+
+async function refreshRoleAccessToken(role: AuthRole): Promise<string | null> {
+  if (typeof localStorage === 'undefined') return null;
+  const refreshToken = localStorage.getItem(TOKEN_STORAGE_KEYS[role].refresh);
+  if (!refreshToken) return null;
+
+  if (!inFlightRefresh[role]) {
+    inFlightRefresh[role] = (async () => {
+      try {
+        const refreshed = await request<{
+          token: string;
+          refresh_token?: string;
+        }>('/api/auth/refresh', {
+          method: 'POST',
+          body: JSON.stringify({ role, refresh_token: refreshToken }),
+        });
+        localStorage.setItem(TOKEN_STORAGE_KEYS[role].token, refreshed.token);
+        if (refreshed.refresh_token) {
+          localStorage.setItem(TOKEN_STORAGE_KEYS[role].refresh, refreshed.refresh_token);
+        }
+        return refreshed.token;
+      } catch {
+        clearRoleSessionStorage(role);
+        return null;
+      } finally {
+        delete inFlightRefresh[role];
+      }
+    })();
+  }
+  return inFlightRefresh[role]!;
+}
+
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const fullUrl = url.startsWith('http') ? url : `${API_BASE}${url}`;
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await fetch(fullUrl, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
@@ -71,6 +135,41 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
     );
   }
   return data as T;
+}
+
+async function requestWithAuth<T>(
+  role: AuthRole,
+  token: string,
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const activeToken =
+    (typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEYS[role].token) : null) ||
+    token;
+  try {
+    return await request<T>(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: `Bearer ${activeToken}`,
+      },
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      const freshToken = await refreshRoleAccessToken(role);
+      if (freshToken) {
+        return request<T>(url, {
+          ...options,
+          headers: {
+            ...(options.headers || {}),
+            Authorization: `Bearer ${freshToken}`,
+          },
+        });
+      }
+      clearRoleSessionStorage(role);
+    }
+    throw err;
+  }
 }
 
 export const api = {
@@ -159,6 +258,10 @@ export const api = {
     });
   },
 
+  getClinicSettings(): Promise<{ settings: ClinicSettings }> {
+    return request<{ settings: ClinicSettings }>('/api/clinic/settings');
+  },
+
   getServices(): Promise<{ services: Service[]; providers: Provider[] }> {
     return request<{ services: Service[]; providers: Provider[] }>('/api/services');
   },
@@ -187,6 +290,9 @@ export const api = {
     email: string;
     phone: string;
     is_walk_in?: boolean;
+    hold_id?: string;
+    payment_transaction_id?: string;
+    require_payment?: boolean;
   }): Promise<{ booking: BookingWithDetails }> {
     return request<{ booking: BookingWithDetails }>('/api/bookings', {
       method: 'POST',
@@ -239,7 +345,18 @@ export const api = {
   },
 
   // Admin endpoints
-  adminLogin(email: string, password: string): Promise<{ token: string; email: string; authMode: 'supabase' | 'demo' }> {
+  adminLogin(
+    email: string,
+    password: string
+  ): Promise<{
+    token: string;
+    refresh_token?: string;
+    expires_at?: number;
+    email: string;
+    clinic_id?: string;
+    clinic_name?: string;
+    authMode: 'supabase' | 'demo';
+  }> {
     return request('/api/admin/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
@@ -253,9 +370,7 @@ export const api = {
     providers: Provider[];
     services: Service[];
   }> {
-    return request('/api/admin/dashboard', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    return requestWithAuth('clinic_admin', token, '/api/admin/dashboard');
   },
 
   updateSlotStatus(
@@ -390,33 +505,53 @@ export const api = {
     email: string;
     phone: string;
     password: string;
-  }): Promise<{ token: string; patient: PatientAccount }> {
+  }): Promise<{
+    token: string;
+    refresh_token?: string;
+    expires_at?: number;
+    patient: PatientAccount;
+    authMode?: 'supabase' | 'demo';
+    requiresEmailConfirmation?: boolean;
+  }> {
     return request('/api/patient/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
-  patientLogin(email: string, password: string): Promise<{ token: string; patient: PatientAccount }> {
+  patientLogin(
+    email: string,
+    password: string
+  ): Promise<{
+    token: string;
+    refresh_token?: string;
+    expires_at?: number;
+    patient: PatientAccount;
+    authMode?: 'supabase' | 'demo';
+  }> {
     return request('/api/patient/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
   },
 
-  getPatientMe(token: string): Promise<{ patient: PatientAccount }> {
-    return request('/api/patient/me', {
+  patientLogout(token: string): Promise<{ ok: boolean }> {
+    return request('/api/patient/logout', {
+      method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
+  },
+
+  getPatientMe(token: string): Promise<{ patient: PatientAccount }> {
+    return requestWithAuth('patient', token, '/api/patient/me');
   },
 
   updatePatientMe(
     token: string,
     patch: Partial<Pick<PatientAccount, 'full_name' | 'phone' | 'preferred_language' | 'notifications_enabled'>>
   ): Promise<{ patient: PatientAccount }> {
-    return request('/api/patient/me', {
+    return requestWithAuth('patient', token, '/api/patient/me', {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify(patch),
     });
   },
@@ -434,9 +569,7 @@ export const api = {
       created_at: string;
     }>;
   }> {
-    return request('/api/patient/appointments', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    return requestWithAuth('patient', token, '/api/patient/appointments');
   },
 
   patientRescheduleAppointment(
@@ -449,34 +582,47 @@ export const api = {
       slot_id?: string;
     }
   ): Promise<{ booking: BookingWithDetails }> {
-    return request(`/api/patient/appointments/${encodeURIComponent(bookingReference)}/reschedule`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
-    });
+    return requestWithAuth(
+      'patient',
+      token,
+      `/api/patient/appointments/${encodeURIComponent(bookingReference)}/reschedule`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
   },
 
   patientCancelAppointment(
     token: string,
     bookingReference: string
   ): Promise<{ booking: BookingWithDetails }> {
-    return request(`/api/patient/appointments/${encodeURIComponent(bookingReference)}/cancel`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    return requestWithAuth(
+      'patient',
+      token,
+      `/api/patient/appointments/${encodeURIComponent(bookingReference)}/cancel`,
+      {
+        method: 'POST',
+      }
+    );
   },
 
   getPatientPayments(token: string): Promise<{ payments: PatientPaymentSummary[] }> {
-    return request('/api/patient/payments', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    return requestWithAuth('patient', token, '/api/patient/payments');
   },
 
   // Workspace 3: Super Admin
   superAdminLogin(
     email: string,
     password: string
-  ): Promise<{ token: string; email: string; role: 'super_admin'; authMode: 'supabase' | 'demo' }> {
+  ): Promise<{
+    token: string;
+    refresh_token?: string;
+    expires_at?: number;
+    email: string;
+    role: 'super_admin';
+    authMode: 'supabase' | 'demo';
+  }> {
     return request('/api/super-admin/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),

@@ -8,7 +8,6 @@ import {
   Lock,
   Unlock,
   Plus,
-  LogOut,
   Loader2,
   AlertCircle,
   Users,
@@ -228,6 +227,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const res = await api.adminLogin(emailInput.trim(), passwordInput);
       localStorage.setItem('smartbook_admin_token', res.token);
       localStorage.setItem('smartbook_admin_email', res.email);
+      window.dispatchEvent(new Event('smartbook-auth-changed'));
       setToken(res.token);
       setAdminEmail(res.email);
     } catch (err) {
@@ -240,6 +240,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleLogout = () => {
     localStorage.removeItem('smartbook_admin_token');
     localStorage.removeItem('smartbook_admin_email');
+    window.dispatchEvent(new Event('smartbook-auth-changed'));
     setToken(null);
     setAdminEmail('');
     setStats(null);
@@ -655,13 +656,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             Refresh
-          </button>
-          <button
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out
           </button>
         </div>
       </div>

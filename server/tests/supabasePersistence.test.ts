@@ -414,11 +414,18 @@ test('Supabase persistence & Patient Supabase Auth work end-to-end with clinic &
     assert.equal(mock.tables.patient_accounts.length, 1);
     assert.equal(mock.tables.patient_accounts[0].auth_user_id, regAData.patient.auth_user_id);
 
-    // 2. Demo HMAC token or expired token rejected in Supabase mode
+    // 2. Demo HMAC token, expired token, and demo credentials rejected in Supabase mode
     const badTokRes = await fetch(`${baseUrl}/api/patient/me`, {
       headers: { Authorization: 'Bearer fake.demo.token' },
     });
     assert.equal(badTokRes.status, 401);
+
+    const demoCredInSupabase = await fetch(`${baseUrl}/api/patient/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'ananya@example.com', password: 'patient-demo-123' }),
+    });
+    assert.equal(demoCredInSupabase.status, 401);
 
     // 3. Staff token rejected on patient endpoint (403)
     const staffToken = mock.seedStaffUser('admin@smartbook.ai', 'pw', 'admin');

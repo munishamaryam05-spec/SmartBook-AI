@@ -5,7 +5,6 @@ import {
   Users,
   BarChart3,
   FileText,
-  LogOut,
   Plus,
   Loader2,
   AlertCircle,
@@ -94,6 +93,7 @@ export const SuperAdminDashboard: React.FC = () => {
     try {
       const res = await api.superAdminLogin(emailInput.trim(), passwordInput);
       localStorage.setItem('smartbook_superadmin_token', res.token);
+      window.dispatchEvent(new Event('smartbook-auth-changed'));
       setToken(res.token);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Super Admin sign in failed');
@@ -182,14 +182,6 @@ export const SuperAdminDashboard: React.FC = () => {
             Multi-clinic governance, subscriptions, billing status, and platform-wide audit monitoring.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign Out
-        </button>
       </div>
 
       {banner && (

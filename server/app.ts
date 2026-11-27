@@ -15,6 +15,7 @@ import {
   authenticatePatientWithAuth,
   authenticateSuperAdmin,
   logoutPatientWithAuth,
+  refreshSupabaseSession,
   registerPatientWithAuth,
   requestPatientPasswordRecovery,
   verifyClinicAdminRequest,
@@ -102,6 +103,29 @@ export function createApp(
 
   app.get('/api/health', (_req, res) => {
     res.json(getCapabilities(config));
+  });
+
+  app.post('/api/auth/refresh', async (req, res, next) => {
+    try {
+      const roleRaw = String(req.body?.role || '');
+      const role =
+        roleRaw === 'patient' || roleRaw === 'clinic_admin' || roleRaw === 'super_admin'
+          ? roleRaw
+          : null;
+      if (!role) {
+        throw new DomainError('INVALID_ROLE', 'Valid workspace role is required for refresh.', 400);
+      }
+      const result = await refreshSupabaseSession(
+        config,
+        workspace,
+        String(req.body?.refresh_token || ''),
+        role,
+        role === 'patient' ? options?.patientAuthClient : undefined
+      );
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.get('/api/adapters', (_req, res) => {

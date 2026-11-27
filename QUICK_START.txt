@@ -1,0 +1,19 @@
+SMARTBOOK AI - QUICK START
+
+1. Extract this ZIP.
+2. Open the extracted smartbook_work folder in VS Code (the folder containing package.json).
+3. Open Terminal > New Terminal.
+4. Run: npm.cmd install
+5. Run: npm.cmd run dev
+6. Open: http://localhost:5173
+
+IMPORTANT: The frontend and backend are included in this SAME project folder:
+- src/       = React frontend
+- server/    = Node/Express backend
+- shared/    = types shared by frontend and backend
+
+You do not need to copy the frontend into a separate backend folder.
+The dev command starts both frontend (port 5173) and backend (port 3001).
+
+For Supabase mode, configure the environment variables in a .env file using .env.example.
+Keep secret keys private. Do not put the service-role key in frontend code.

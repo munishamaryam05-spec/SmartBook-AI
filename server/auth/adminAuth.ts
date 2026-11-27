@@ -56,7 +56,13 @@ export async function authenticateAdminLogin(
   config: AppConfig,
   email: string,
   password: string
-): Promise<{ token: string; email: string; authMode: 'supabase' | 'demo' }> {
+): Promise<{
+  token: string;
+  refresh_token?: string;
+  expires_at?: number;
+  email: string;
+  authMode: 'supabase' | 'demo';
+}> {
   const cleanEmail = email.trim().toLowerCase();
   const caps = getCapabilities(config);
 
@@ -83,6 +89,8 @@ export async function authenticateAdminLogin(
 
     return {
       token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      expires_at: data.session.expires_at,
       email: userEmail,
       authMode: 'supabase',
     };
@@ -142,6 +150,8 @@ export async function authenticateClinicAdminWithWorkspace(
   password: string
 ): Promise<{
   token: string;
+  refresh_token?: string;
+  expires_at?: number;
   email: string;
   clinic_id: string;
   clinic_name: string;
@@ -155,12 +165,30 @@ export async function authenticateClinicAdminWithWorkspace(
 
   const caps = getCapabilities(config);
   if (caps.authMode === 'supabase') {
-    const res = await authenticateAdminLogin(config, cleanEmail, password);
+    const supabase = createStatelessSupabaseAuthClient(config);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+    if (error || !data.session || !data.user) {
+      throw new DomainError('UNAUTHORIZED', error?.message || 'Invalid credentials', 401);
+    }
+    const userEmail = (data.user.email || '').toLowerCase();
+    const isAdminRole = data.user.app_metadata?.role === 'admin';
+    const isAllowedEmail =
+      config.adminEmails.length === 0 || config.adminEmails.includes(userEmail);
+    if (!isAdminRole && !isAllowedEmail && !membership) {
+      throw new DomainError('FORBIDDEN', 'Account is not authorized for Clinic Admin access.', 403);
+    }
     return {
-      ...res,
+      token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      expires_at: data.session.expires_at,
+      email: userEmail,
       clinic_id: clinic.id,
       clinic_name: clinic.name,
       role: 'clinic_admin',
+      authMode: 'supabase',
     };
   }
 
@@ -196,8 +224,19 @@ export async function verifyClinicAdminRequest(
   const caps = getCapabilities(config);
 
   if (caps.authMode === 'supabase') {
-    const email = await verifyAdminRequest(config, authHeader);
+    const supabase = createStatelessSupabaseAuthClient(config);
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data.user) {
+      throw new DomainError('UNAUTHORIZED', 'Invalid or expired Supabase session.', 401);
+    }
+    const email = (data.user.email || '').toLowerCase();
     const mem = await workspace.resolveMembershipByEmailAsync(email);
+    const isAdminRole = data.user.app_metadata?.role === 'admin';
+    const isAllowedEmail =
+      config.adminEmails.length === 0 || config.adminEmails.includes(email);
+    if (!isAdminRole && !isAllowedEmail && !mem) {
+      throw new DomainError('FORBIDDEN', 'Clinic Admin access denied.', 403);
+    }
     return {
       email,
       clinic_id: mem?.clinic_id || DEFAULT_CLINIC_ID,
@@ -225,7 +264,14 @@ export async function authenticateSuperAdmin(
   config: AppConfig,
   email: string,
   password: string
-): Promise<{ token: string; email: string; role: 'super_admin'; authMode: 'supabase' | 'demo' }> {
+): Promise<{
+  token: string;
+  refresh_token?: string;
+  expires_at?: number;
+  email: string;
+  role: 'super_admin';
+  authMode: 'supabase' | 'demo';
+}> {
   const cleanEmail = email.trim().toLowerCase();
   const caps = getCapabilities(config);
 
@@ -249,6 +295,8 @@ export async function authenticateSuperAdmin(
     }
     return {
       token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      expires_at: data.session.expires_at,
       email: userEmail,
       role: 'super_admin',
       authMode: 'supabase',
@@ -357,6 +405,8 @@ export async function registerPatientWithAuth(
   authClientOverride?: SupabaseClient
 ): Promise<{
   token: string;
+  refresh_token?: string;
+  expires_at?: number;
   patient: PatientAccount;
   authMode: 'supabase' | 'demo';
   requiresEmailConfirmation?: boolean;
@@ -419,6 +469,8 @@ export async function registerPatientWithAuth(
 
   return {
     token: data.session?.access_token || '',
+    refresh_token: data.session?.refresh_token,
+    expires_at: data.session?.expires_at,
     patient,
     authMode: 'supabase',
     requiresEmailConfirmation: !data.session?.access_token,
@@ -431,7 +483,13 @@ export async function authenticatePatientWithAuth(
   email: string,
   password: string,
   authClientOverride?: SupabaseClient
-): Promise<{ token: string; patient: PatientAccount; authMode: 'supabase' | 'demo' }> {
+): Promise<{
+  token: string;
+  refresh_token?: string;
+  expires_at?: number;
+  patient: PatientAccount;
+  authMode: 'supabase' | 'demo';
+}> {
   const cleanEmail = email.trim().toLowerCase();
   const caps = getCapabilities(config);
   if (caps.authMode !== 'supabase') {
@@ -464,6 +522,8 @@ export async function authenticatePatientWithAuth(
 
   return {
     token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+    expires_at: data.session.expires_at,
     patient,
     authMode: 'supabase',
   };
@@ -567,6 +627,112 @@ export async function requestPatientPasswordRecovery(
   return {
     ok: true,
     message: 'If an account exists for this email, a password reset link has been sent.',
+    authMode: 'supabase',
+  };
+}
+
+export async function refreshSupabaseSession(
+  config: AppConfig,
+  workspace: WorkspaceService,
+  refreshToken: string,
+  targetRole: 'patient' | 'clinic_admin' | 'super_admin',
+  authClientOverride?: SupabaseClient
+): Promise<{
+  token: string;
+  refresh_token: string;
+  expires_at?: number;
+  email: string;
+  role: 'patient' | 'clinic_admin' | 'super_admin';
+  clinic_id?: string;
+  clinic_name?: string;
+  patient?: PatientAccount;
+  authMode: 'supabase';
+}> {
+  const caps = getCapabilities(config);
+  if (caps.authMode !== 'supabase') {
+    throw new DomainError(
+      'SESSION_REFRESH_UNAVAILABLE',
+      'Demo session expired. Please sign in again.',
+      401
+    );
+  }
+  const cleanRefresh = String(refreshToken || '').trim();
+  if (!cleanRefresh) {
+    throw new DomainError('UNAUTHORIZED', 'Missing refresh token.', 401);
+  }
+
+  const supabase = authClientOverride || createStatelessSupabaseAuthClient(config);
+  const { data, error } = await supabase.auth.refreshSession({ refresh_token: cleanRefresh });
+  if (error || !data.session || !data.user) {
+    throw new DomainError(
+      'UNAUTHORIZED',
+      error?.message || 'Invalid or expired refresh token. Please sign in again.',
+      401
+    );
+  }
+
+  const userEmail = (data.user.email || '').toLowerCase();
+  const appRole = data.user.app_metadata?.role;
+
+  if (targetRole === 'patient') {
+    if (appRole === 'admin' || appRole === 'clinic_admin' || appRole === 'super_admin') {
+      throw new DomainError('FORBIDDEN', 'Patient account token required.', 403);
+    }
+    const patient = await workspace.upsertPatientFromSupabaseAuth({
+      auth_user_id: data.user.id,
+      email: userEmail,
+      full_name:
+        typeof data.user.user_metadata?.full_name === 'string'
+          ? data.user.user_metadata.full_name
+          : undefined,
+      phone:
+        typeof data.user.user_metadata?.phone === 'string'
+          ? data.user.user_metadata.phone
+          : undefined,
+    });
+    return {
+      token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      expires_at: data.session.expires_at,
+      email: userEmail,
+      role: 'patient',
+      patient,
+      authMode: 'supabase',
+    };
+  }
+
+  if (targetRole === 'super_admin') {
+    const isSuper = appRole === 'super_admin' || config.superAdminEmails.includes(userEmail);
+    if (!isSuper) {
+      throw new DomainError('FORBIDDEN', 'Super Admin role required.', 403);
+    }
+    return {
+      token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+      expires_at: data.session.expires_at,
+      email: userEmail,
+      role: 'super_admin',
+      authMode: 'supabase',
+    };
+  }
+
+  const membership = await workspace.resolveMembershipByEmailAsync(userEmail);
+  const clinicId = membership?.clinic_id || DEFAULT_CLINIC_ID;
+  const clinic = await workspace.assertClinicActiveAsync(clinicId);
+  const isAdminRole = appRole === 'admin';
+  const isAllowedEmail =
+    config.adminEmails.length === 0 || config.adminEmails.includes(userEmail);
+  if (!isAdminRole && !isAllowedEmail && !membership) {
+    throw new DomainError('FORBIDDEN', 'Clinic Admin access denied.', 403);
+  }
+  return {
+    token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+    expires_at: data.session.expires_at,
+    email: userEmail,
+    role: 'clinic_admin',
+    clinic_id: clinic.id,
+    clinic_name: clinic.name,
     authMode: 'supabase',
   };
 }
