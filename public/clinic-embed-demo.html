@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bengaluru Dental &amp; Care Clinic — External Embed Demo</title>
+    <style>
+      /* Deliberately aggressive host styles to demonstrate Shadow DOM isolation */
+      body {
+        margin: 0;
+        font-family: Georgia, 'Times New Roman', serif;
+        background: #fafaf9;
+        color: #1c1917;
+        line-height: 1.6;
+      }
+      header {
+        background: #1e293b;
+        color: #f8fafc;
+        padding: 24px 32px;
+      }
+      main {
+        max-width: 960px;
+        margin: 32px auto;
+        padding: 0 20px 80px;
+      }
+      button {
+        background: #dc2626;
+        color: #fff;
+        border: 3px dashed #000;
+        padding: 10px 18px;
+        font-size: 16px;
+      }
+      pre {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 14px 16px;
+        border-radius: 10px;
+        overflow-x: auto;
+        font-size: 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #e7e5e4;
+        border-radius: 14px;
+        padding: 20px;
+        margin-bottom: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 style="margin: 0;">Bengaluru Dental &amp; Care Clinic</h1>
+      <p style="margin: 6px 0 0; opacity: 0.85;">
+        External clinic website demonstrating SmartBook AI Plug-and-Play Shadow DOM Widget
+      </p>
+    </header>
+
+    <main>
+      <div class="card">
+        <h2>Shadow DOM Isolation Check</h2>
+        <p>
+          Notice the host page styles buttons in bright red with dashed borders and serif fonts.
+          The SmartBook AI widget below (and floating launcher) uses <strong>Shadow DOM</strong>, so
+          host CSS cannot break its UI.
+        </p>
+        <div id="inline-widget-mount"></div>
+      </div>
+
+      <div class="card">
+        <h2>1. Plain HTML Embed (Single Script Tag)</h2>
+        <pre>&lt;script
+  src="http://localhost:3001/widget.js"
+  data-api-base="http://localhost:3001"
+  data-clinic-name="Bengaluru Dental &amp; Care"
+  data-primary-color="#0f766e"
+  data-position="bottom-right"
+  data-adapter-id="local-clinic"
+&gt;&lt;/script&gt;</pre>
+      </div>
+
+      <div class="card">
+        <h2>2. React Embed Snippet</h2>
+        <pre>useEffect(() =&gt; {
+  const script = document.createElement('script');
+  script.src = 'http://localhost:3001/widget.js';
+  script.dataset.autoInit = 'false';
+  script.onload = () =&gt; {
+    window.SmartBookWidget?.init({
+      apiBase: 'http://localhost:3001',
+      clinicName: 'Bengaluru Dental &amp; Care',
+      primaryColor: '#0f766e',
+      container: '#smartbook-container',
+    });
+  };
+  document.body.appendChild(script);
+  return () =&gt; script.remove();
+}, []);</pre>
+      </div>
+
+      <div class="card">
+        <h2>3. WordPress Embed Snippet (Custom HTML Block or Footer)</h2>
+        <pre>&lt;div id="smartbook-wp-booking"&gt;&lt;/div&gt;
+&lt;script
+  src="https://your-smartbook-host/widget.js"
+  data-api-base="https://your-smartbook-host"
+  data-clinic-name="Your Clinic Name"
+  data-primary-color="#0f766e"
+  data-container="#smartbook-wp-booking"
+&gt;&lt;/script&gt;</pre>
+      </div>
+    </main>
+
+    <!-- Same-origin API base works seamlessly when served from Express (3001) or Vite proxy (5173) -->
+    <script
+      src="/widget.js"
+      data-api-base=""
+      data-clinic-name="Bengaluru Dental &amp; Care"
+      data-primary-color="#0f766e"
+      data-position="bottom-right"
+      data-container="#inline-widget-mount"
+      data-adapter-id="local-clinic"
+    ></script>
+  </body>
+</html>

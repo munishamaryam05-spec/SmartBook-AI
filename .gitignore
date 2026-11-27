@@ -1,0 +1,17 @@
+# Dependencies & build output
+node_modules/
+dist/
+.vite/
+
+# Environment variables (never commit real secrets)
+.env
+.env.local
+.env.*.local
+
+# Local demo runtime databases
+server/data/*.json
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.log
